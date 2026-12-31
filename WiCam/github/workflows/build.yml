@@ -1,0 +1,51 @@
+name: build-windows
+on: [push, workflow_dispatch]
+
+jobs:
+  vcam:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/checkout@v4
+        with:
+          repository: tshino/softcam
+          path: softcam
+
+      - name: 修改设备名称为 WiCam
+        shell: pwsh
+        run: |
+          $count = 0
+          Get-ChildItem softcam/src -Recurse -Include *.cpp,*.h | ForEach-Object {
+            $text = [IO.File]::ReadAllText($_.FullName)
+            if ($text.Contains('DirectShow Softcam')) {
+              [IO.File]::WriteAllText($_.FullName, $text.Replace('DirectShow Softcam', 'WiCam'))
+              $count++
+            }
+          }
+          if ($count -eq 0) { throw '未找到设备名称' }
+
+      - uses: microsoft/setup-msbuild@v2
+
+      - name: 编译虚拟摄像头
+        run: |
+          msbuild softcam/softcam.sln /m /p:Configuration=Release /p:Platform=x64 /p:PlatformToolset=v143
+          msbuild softcam/softcam.sln /m /p:Configuration=Release /p:Platform=x86 /p:PlatformToolset=v143
+
+      - name: 编译测试程序
+        run: |
+          cmake -S vcam_test -B build -A x64 -DSOFTCAM_DIR="${{ github.workspace }}/softcam"
+          cmake --build build --config Release
+
+      - name: 打包
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory out/x64, out/x86
+          Copy-Item build/Release/vcam_test.exe, softcam/dist/bin/x64/softcam.dll out/x64/
+          Copy-Item softcam/dist/bin/Win32/softcam.dll out/x86/
+          Copy-Item install.bat, uninstall.bat out/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WiCam-vcam-test
+          path: out/
